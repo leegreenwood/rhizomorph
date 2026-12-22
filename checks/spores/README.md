@@ -8,7 +8,7 @@ Two parts, so an idle minute costs nothing:
 
 1. **`tick.js`** runs every minute under launchd. It runs `spores list --flagged`. If something is flagged and no worker is running, it starts the worker in the **Spores pane** of the Rhizomorph Herdr workspace (bottom right). It only starts the worker if the pane is at a bare shell, because `herdr pane run` types into whatever is there.
 2. **`process.js`** is the worker. It stays in the pane until nothing is flagged, checking for newly flagged spores every 30 seconds. It sends one card at a time, oldest flag first, and the next follows within 30 seconds of the answer. When two cards were out at once, approving one lost the other from the phone while its request carried on waiting. For each spore it:
-   - proposes an action, using a Claude call with no tools (Haiku by default). The call gets the live list names and Hyphae's `systems/Reminders.md` as guidance.
+   - proposes an action, using a Claude call with no tools (Haiku by default). The call gets the live list names and Hyphae's `4 Tactical/systems/Reminders.md` as guidance.
    - checks the proposal in code: a known action, a list that really exists, a real date that isn't past. Three failed attempts count as a failure.
    - asks with `moshi-hook ask --require-remote`, so only the phone can approve.
    - on approval, re-reads the spore. If it has been edited or unflagged since, nothing happens.

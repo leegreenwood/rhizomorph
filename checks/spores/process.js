@@ -23,7 +23,7 @@ const ASK_TIMEOUT = process.env.SPORES_CHECK_ASK_TIMEOUT || "2h";
 const POLL_MS = Number(process.env.SPORES_CHECK_POLL_MS || 30_000);
 const MOSHI_RETRY_MS = Number(process.env.SPORES_CHECK_MOSHI_RETRY_MS || 5 * 60_000);
 const MAX_CLASSIFY_ATTEMPTS = 3;
-const REMINDERS_NOTE = process.env.REMINDERS_NOTE || join(homedir(), "Code/hyphae/systems/Reminders.md");
+const REMINDERS_NOTE = process.env.REMINDERS_NOTE || join(homedir(), "Code/hyphae/4 Tactical/systems/Reminders.md");
 
 const state = readJson(STATE_FILE, { spores: {} }); // Survives restarts: cached proposals, and any add not yet recorded on its spore.
 const asks = new Map(); // spore id -> { child, hash, settling }: approvals out on Lee's phone.
