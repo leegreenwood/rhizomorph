@@ -15,7 +15,7 @@ Each receiver (`receivers/netlify/`, `receivers/github/`):
 npm install                # install deps
 npm start                  # run in foreground (node server.js)
 ```
-No test suite, linter, or build step exists in this repo yet.
+The receivers have no tests, and the repo has no linter or build step. Three of the scheduled checks (`repeat-after-completion`, `board-labels` and `spores`) have tests; the commands are under [Scheduled checks](#scheduled-checks).
 
 Each receiver runs as a launchd LaunchAgent (`com.rhizomorph.receiver-<netlify|github>`, plist beside its `server.js`; started at login, restarted if it dies, logs to `logs/out.log`). The process is launched with the **absolute** path to `server.js`, so `pgrep -fl "receivers/<name>/server.js"` still matches. After editing a plist, copy it to `~/Library/LaunchAgents/` and `launchctl bootout` + `bootstrap` it.
 ```
