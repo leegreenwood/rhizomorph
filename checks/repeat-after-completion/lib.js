@@ -5,6 +5,7 @@
 const TAG_PREFIX = /^after-/i;
 const TAG_FULL = /^after-(\d+)([dwmy])$/i;
 const MAX_INTERVAL = 3650;
+const DAY_COUNTER = /\(Day\s+(\d+)\s+of\s+(\d+)\)\s*$/i;
 const LOCAL_TS = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/;
 
 /** Returns the reminder's after-* tags, split into parsed intervals and unparseable ones. */
@@ -20,6 +21,20 @@ export function classifyTags(tags) {
     else parsed.push({ tag, n, unit: m[2].toLowerCase() });
   }
   return { parsed, invalid };
+}
+
+/**
+ * Reads a "(Day X of Y)" counter from the end of a title, or returns null if there isn't one.
+ * `finished` means the last day has been reached; `nextTitle` is the title for the following day.
+ */
+export function parseCounter(title) {
+  const text = String(title ?? "");
+  const m = DAY_COUNTER.exec(text);
+  if (!m) return null;
+  const [day, total] = [Number(m[1]), Number(m[2])];
+  const finished = day >= total;
+  const nextTitle = finished ? null : text.slice(0, m.index) + m[0].trimEnd().replace(/\d+/, String(day + 1));
+  return { day, total, finished, nextTitle };
 }
 
 /** Parses 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM[:SS[.ffffff]]' into components, or null. */
@@ -69,7 +84,9 @@ export function nextDue({ completion, dueTime, allDay, n, unit }) {
  *   { action: 'skip', reason }
  *   { action: 'strip-recurrence' }   open tagged reminder still carrying a native recurrence
  *   { action: 'wait', returnsOn, interval }   completed, return day not reached — leave untouched
- *   { action: 'reopen', returnsOn, clearDue, stripRecurrence, completionSource, interval }
+ *   { action: 'finished', day, total }   completed on the last day of its "(Day X of Y)" — leave completed
+ *   { action: 'reopen', returnsOn, clearDue, stripRecurrence, completionSource, interval, newTitle }
+ *     newTitle is the title with its counter moved on a day, or null when there is no counter
  *
  * Defer semantics: a completed reminder stays hidden until completion date + interval, then is
  * reopened with NO due date (any stale one is cleared so it doesn't return overdue).
@@ -81,6 +98,9 @@ export function planReminder(r, now) {
   if (parsed.length > 1) return { action: "skip", reason: `multiple after-* tags: ${parsed.map((p) => p.tag).join(", ")}` };
   const hasRecurrence = Boolean(r.recurrence);
   if (!r.completed) return hasRecurrence ? { action: "strip-recurrence" } : { action: "ignore" };
+
+  const counter = parseCounter(r.title);
+  if (counter?.finished) return { action: "finished", day: counter.day, total: counter.total };
 
   const { n, unit, tag } = parsed[0];
   const completion = parseLocal(r.completionDate);
@@ -95,6 +115,7 @@ export function planReminder(r, now) {
     stripRecurrence: hasRecurrence,
     completionSource: completion ? "remctl" : "run-time-fallback",
     interval: tag,
+    newTitle: counter?.nextTitle ?? null,
   };
 }
 

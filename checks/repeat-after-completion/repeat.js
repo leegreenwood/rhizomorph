@@ -95,7 +95,7 @@ const label = (r) => ({ id: r.id, title: r.title, list: r.list });
 /** Re-reads one reminder and throws unless `check` passes — every write is confirmed, never assumed. */
 async function confirm(id, what, check) {
   const fresh = await remctl(["info", String(id), "--json"]);
-  if (!check(fresh)) throw new Error(`verification failed after ${what}: ${JSON.stringify({ completed: fresh.completed, dueDate: fresh.dueDate, recurrence: fresh.recurrence })}`);
+  if (!check(fresh)) throw new Error(`verification failed after ${what}: ${JSON.stringify({ title: fresh.title, completed: fresh.completed, dueDate: fresh.dueDate, recurrence: fresh.recurrence })}`);
   return fresh;
 }
 
@@ -109,6 +109,9 @@ async function stripRecurrence(r) {
  * completed, and only then reopen it. A crash in between leaves it completed with an unchanged
  * completion date, so the next run reaches the same decision and finishes the job.
  * The reopened reminder carries no due date — its reappearance is the signal.
+ *
+ * A "(Day X of Y)" counter moves on last. Renaming first would be unsafe: a crash before the reopen
+ * would make the next run count the same completion twice. This way round the worst case is one repeated day.
  */
 async function reopen(r, plan) {
   if (plan.stripRecurrence) await stripRecurrence(r);
@@ -119,13 +122,17 @@ async function reopen(r, plan) {
   const res = await remctl(["undone", String(r.id), "--json"]);
   if (res?.results?.failed?.length || res?.results?.uncertain?.length) log("undone_not_clean", { ...label(r), result: res });
   await confirm(r.id, "reopening", (f) => f.completed === false && !f.dueDate);
+  if (plan.newTitle) {
+    await remctl(["edit", String(r.id), `--title=${plan.newTitle}`, "--json"]);
+    await confirm(r.id, "moving the day counter on", (f) => f.title === plan.newTitle);
+  }
 }
 
 async function main() {
   const now = new Date();
   const all = await remctl(["export", "--json"]);
   const reminders = ONLY_ID ? all.filter((r) => r.id === ONLY_ID) : all;
-  const counts = { exported: all.length, tagged: 0, completed_tagged: 0, reopened: 0, waiting: 0, recurrence_stripped: 0, skipped: 0, failed: 0 };
+  const counts = { exported: all.length, tagged: 0, completed_tagged: 0, reopened: 0, waiting: 0, finished: 0, recurrence_stripped: 0, skipped: 0, failed: 0 };
   const failures = [];
   const skipped = [];
 
@@ -146,6 +153,11 @@ async function main() {
       if (DRY_RUN) log("would_wait", { ...label(r), interval: plan.interval, returns_on: plan.returnsOn });
       continue;
     }
+    if (plan.action === "finished") {
+      counts.finished++;
+      if (DRY_RUN) log("would_stay_finished", { ...label(r), day: plan.day, total: plan.total });
+      continue;
+    }
     if (plan.action === "strip-recurrence") {
       if (DRY_RUN) { log("would_strip_recurrence", label(r)); continue; }
       try {
@@ -161,7 +173,7 @@ async function main() {
     }
 
     if (plan.completionSource === "run-time-fallback") log("completion_date_unreadable", { ...label(r), action: "reopening now" });
-    const change = { ...label(r), interval: plan.interval, returns_on: plan.returnsOn, completed_at: r.completionDate ?? null, clear_due: plan.clearDue, strip_recurrence: plan.stripRecurrence };
+    const change = { ...label(r), interval: plan.interval, returns_on: plan.returnsOn, completed_at: r.completionDate ?? null, clear_due: plan.clearDue, strip_recurrence: plan.stripRecurrence, new_title: plan.newTitle };
     if (DRY_RUN) { log("would_reopen", change); counts.reopened++; continue; }
     try {
       await reopen(r, plan);

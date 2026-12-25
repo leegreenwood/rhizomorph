@@ -82,7 +82,7 @@ test("nextDue is unaffected by DST changeover dates", () => {
   assert.equal(out, "2026-03-29 01:30"); // UK clocks skip 01:00-02:00 that day; we emit wall-clock text only
 });
 
-import { planReminder, sameDue, isReached } from "./lib.js";
+import { planReminder, parseCounter, sameDue, isReached } from "./lib.js";
 
 const NOW = new Date(2026, 10, 2, 13, 0); // 2 Nov 2026: the after-1m reminder below returns today
 const base = { id: 1, title: "t", completed: true, allDay: true, dueDate: "2026-10-01T00:00:00", completionDate: "2026-10-02T06:48:41.469695", tags: ["after-1m"] };
@@ -94,7 +94,7 @@ test("planReminder ignores untagged and open tagged reminders without recurrence
 });
 
 test("planReminder reopens a completed reminder once completion + interval arrives, clearing its stale due date", () => {
-  assert.deepEqual(planReminder(base, NOW), { action: "reopen", returnsOn: "2026-11-02", clearDue: true, stripRecurrence: false, completionSource: "remctl", interval: "after-1m" });
+  assert.deepEqual(planReminder(base, NOW), { action: "reopen", returnsOn: "2026-11-02", clearDue: true, stripRecurrence: false, completionSource: "remctl", interval: "after-1m", newTitle: null });
 });
 
 test("planReminder does not ask to clear a due date that is not there", () => {
@@ -142,4 +142,53 @@ test("sameDue compares day for all-day and day+time for timed", () => {
   assert.equal(sameDue("2026-11-03T00:00:00", "2026-11-02", true), false);
   assert.equal(sameDue("2026-11-02T09:00:00", "2026-11-02 09:00", false), true);
   assert.equal(sameDue("2026-11-02T10:00:00", "2026-11-02 09:00", false), false);
+});
+
+test("parseCounter moves only the day on and keeps the rest of the title", () => {
+  assert.deepEqual(parseCounter("Stretch (Day 1 of 7)"), { day: 1, total: 7, finished: false, nextTitle: "Stretch (Day 2 of 7)" });
+  assert.equal(parseCounter("Stretch (Day 9 of 10)").nextTitle, "Stretch (Day 10 of 10)");
+  assert.equal(parseCounter("Take 2 tablets (day 1 of 7) ").nextTitle, "Take 2 tablets (day 2 of 7)");
+  assert.equal(parseCounter("$& (Day 1 of 3) redo (Day 1 of 7)").nextTitle, "$& (Day 1 of 3) redo (Day 2 of 7)");
+});
+
+test("parseCounter finishes on or past the last day", () => {
+  for (const t of ["x (Day 7 of 7)", "x (Day 8 of 7)", "x (Day 1 of 1)"]) {
+    assert.equal(parseCounter(t).finished, true, t);
+    assert.equal(parseCounter(t).nextTitle, null, t);
+  }
+});
+
+test("parseCounter ignores titles without a counter at the end", () => {
+  for (const t of [undefined, "", "Stretch", "Day 1 of 7", "(Day 1 of 7) Stretch", "Stretch (1 of 7)", "Stretch (Day one of 7)"]) assert.equal(parseCounter(t), null, String(t));
+});
+
+test("planReminder moves the counter on when it reopens, not while it waits", () => {
+  const r = { ...base, title: "Stretch (Day 1 of 7)", completionDate: "2026-11-01T20:00:00", tags: ["after-1d"] };
+  assert.equal(planReminder(r, new Date(2026, 10, 1, 23, 59)).action, "wait");
+  const p = planReminder(r, new Date(2026, 10, 2, 0, 0));
+  assert.equal(p.action, "reopen");
+  assert.equal(p.newTitle, "Stretch (Day 2 of 7)");
+});
+
+test("planReminder leaves the last day completed for good, even with an unreadable completion date", () => {
+  const r = { ...base, title: "Stretch (Day 7 of 7)", tags: ["after-1d"] };
+  assert.deepEqual(planReminder(r, new Date(2027, 5, 1)), { action: "finished", day: 7, total: 7 });
+  assert.equal(planReminder({ ...r, completionDate: undefined }, NOW).action, "finished");
+  assert.equal(planReminder({ ...r, completed: false }, NOW).action, "ignore");
+});
+
+test("planReminder needs an after-* tag before it counts", () => {
+  assert.equal(planReminder({ ...base, title: "Stretch (Day 1 of 7)", tags: [] }, NOW).action, "ignore");
+});
+
+test("a 7-day reminder comes back six times and then stops", () => {
+  let title = "Stretch (Day 1 of 7)";
+  let reopened = 0;
+  for (; reopened < 20; reopened++) {
+    const p = planReminder({ ...base, title, tags: ["after-1d"] }, NOW);
+    if (p.action === "finished") break;
+    title = p.newTitle;
+  }
+  assert.equal(reopened, 6);
+  assert.equal(title, "Stretch (Day 7 of 7)");
 });
